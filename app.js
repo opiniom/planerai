@@ -399,7 +399,15 @@ function parseRequest(request, answers) {
   const mealTime = extractTimeAfter(lower, "at") || extractKoreanMealTime(request) || (lower.includes("lunch") || request.includes("점심") ? "12:00" : "") || answers.mealTime || "";
   const mealPlace = lower.includes("yeondon") || normalizedKo.includes("연돈볼카츠") ? "Yeondon Bolkatsu" : answers.mealPlace || "";
   const mealArea = lower.includes("kyungsung") || normalizedKo.includes("경성대") ? "Kyungsung University" : answers.mealArea || "";
-  const needsShower = lower.includes("shower") || lower.includes("get ready") || request.includes("샤워") || request.includes("준비") || Boolean(answers.showerDuration);
+  
+  // Try to extract shower duration from the request if it is mentioned there
+  let extractedShower = 0;
+  const showerDurationMatch = request.match(/(?:샤워|준비)(?:에|은|는)?\s*([가-힣A-Za-z0-9\s]+?)(?:걸려|잡아|해|필요)/);
+  if (showerDurationMatch) {
+    extractedShower = parseDuration(showerDurationMatch[1]);
+  }
+  
+  const needsShower = lower.includes("shower") || lower.includes("get ready") || request.includes("샤워") || request.includes("준비") || Boolean(answers.showerDuration) || extractedShower > 0;
 
   return {
     originalRequest: request,
@@ -411,10 +419,10 @@ function parseRequest(request, answers) {
     mealPlace,
     mealArea,
     needsShower,
-    showerDuration: Number(answers.showerDuration || state.memory.showerDuration || 0),
+    showerDuration: parseDuration(answers.showerDuration || extractedShower || state.memory.showerDuration || 0),
     travelMode: answers.travelMode || state.memory.travelMode || "",
-    bufferMinutes: Number(answers.bufferMinutes ?? state.memory.bufferMinutes ?? 0),
-    customTravelMinutes: answers.customTravelMinutes ? Number(answers.customTravelMinutes) : ""
+    bufferMinutes: parseDuration(answers.bufferMinutes ?? state.memory.bufferMinutes ?? 0),
+    customTravelMinutes: answers.customTravelMinutes ? parseDuration(answers.customTravelMinutes) : ""
   };
 }
 
@@ -1116,4 +1124,67 @@ function updateComposerUI() {
 
 function submitComposerForm() {
   els.form.dispatchEvent(new Event("submit"));
+}
+
+function parseDuration(text) {
+  if (text === null || text === undefined) return 0;
+  if (typeof text === "number") return Math.round(text);
+  const str = String(text).trim().toLowerCase().replace(/\s+/g, "");
+  
+  if (/^\d+$/.test(str)) {
+    return Number(str);
+  }
+  
+  let totalMinutes = 0;
+  const koHourMap = {
+    "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10
+  };
+  
+  // Parse numeric hours
+  const numericHourMatch = str.match(/(\d+(?:\.\d+)?)(?:시간|hour|hr)/);
+  if (numericHourMatch) {
+    totalMinutes += parseFloat(numericHourMatch[1]) * 60;
+  } else {
+    // Parse Korean numeral hours
+    for (const [word, val] of Object.entries(koHourMap)) {
+      if (str.includes(word + "시간")) {
+        totalMinutes += val * 60;
+        break;
+      }
+    }
+  }
+  
+  // English hours fallback
+  if (str.includes("anhour") || str.includes("ahour") || str.includes("onehour")) {
+    totalMinutes += 60;
+  } else if (str.includes("twohours")) {
+    totalMinutes += 120;
+  }
+  
+  // Parse Minutes
+  const minuteMatch = str.match(/(\d+)(?:분|min|m)/);
+  if (minuteMatch) {
+    totalMinutes += parseInt(minuteMatch[1], 10);
+  }
+  
+  // Parse half (반)
+  if (str.includes("시간반") || str.includes("hourandahalf") || str.includes("andahalf")) {
+    if (!minuteMatch) {
+      totalMinutes += 30;
+    }
+  }
+  
+  // Fallback for decimal hours or simple numbers
+  if (totalMinutes === 0) {
+    const fallbackMatch = str.match(/(\d+(?:\.\d+)?)/);
+    if (fallbackMatch) {
+      const num = parseFloat(fallbackMatch[1]);
+      if (num <= 5 && (str.includes("시간") || str.includes("hour") || str.includes("hr"))) {
+        return Math.round(num * 60);
+      }
+      return Math.round(num);
+    }
+  }
+  
+  return Math.round(totalMinutes);
 }
