@@ -62,8 +62,14 @@
             <div class="conversation-log" id="conversationLog" aria-live="polite"></div>
 
             <form class="composer" id="plannerForm">
+              <div id="clarificationBanner" class="clarification-banner" style="display: none;">
+                <span class="clarification-icon">?</span>
+                <span id="clarificationQuestionText">질문 내용</span>
+                <button type="button" id="cancelClarificationButton" class="cancel-clarification-btn" title="처음부터 다시하기">&times;</button>
+              </div>
               <label class="sr-only" for="requestInput">계획 요청</label>
               <textarea id="requestInput" rows="4" placeholder="예: 오후 3시까지 남포역에 도착해야 해. 12시에 경성대 근처 연돈볼카츠에서 점심을 먹고 샤워도 해야 해. 언제부터 준비하면 될까?"></textarea>
+              <div id="clarificationHelperContainer" style="display: none;"></div>
               <div class="composer-actions">
                 <button class="secondary-button" id="sampleButton" type="button">예시 사용</button>
                 <button class="primary-button" id="buildPlanButton" type="submit">계획 만들기</button>

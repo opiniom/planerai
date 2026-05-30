@@ -171,6 +171,7 @@ let currentMonth = new Date();
 let selectedDate = toISODate(new Date());
 let recognition = null;
 let autoVoiceTimer = null;
+let activeClarification = null;
 
 const els = {
   tabs: document.querySelectorAll(".tab-button"),
@@ -240,11 +241,42 @@ function bindEvents() {
 
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const request = els.requestInput.value.trim();
-    if (!request) return;
-    pendingAnswers = {};
-    handlePlanningRequest(request);
+    const inputVal = els.requestInput.value.trim();
+    if (!inputVal) return;
+
+    if (activeClarification) {
+      const field = activeClarification.field;
+      const type = activeClarification.type;
+      const draft = activeClarification.draft;
+      
+      pendingAnswers[field] = inputVal;
+      addMessage("user", inputVal);
+      cancelAutoVoiceStart();
+      activeClarification = null;
+      updateComposerUI();
+
+      if (type === "local") {
+        handleClarifiedRequest();
+      } else {
+        finishPlanWithAI(draft || parseRequest(pendingRequest, pendingAnswers), 
+          state.language === "ko" ? "답변을 반영해 AI 타임라인을 완성했습니다." : "Thanks. I used that answer to finish the AI timeline.");
+      }
+    } else {
+      pendingAnswers = {};
+      handlePlanningRequest(inputVal);
+    }
   });
+
+  const cancelBtn = document.getElementById("cancelClarificationButton");
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", () => {
+      activeClarification = null;
+      pendingAnswers = {};
+      pendingRequest = null;
+      updateComposerUI();
+      addMessage("agent", state.language === "ko" ? "계획 수립이 취소되었습니다. 다시 처음부터 작성해 주세요." : "Planning cancelled. Please start over.");
+    });
+  }
 
   els.voiceButton.addEventListener("click", startVoiceInput);
   els.savePlanButton.addEventListener("click", saveCurrentPlan);
@@ -316,6 +348,7 @@ function applyLanguage() {
   els.homeLocation.placeholder = t("homePlaceholder");
   updateTravelModeLabels();
   setVoiceStatus("idle");
+  updateComposerUI();
   if (!currentPlan) els.timelineMeta.textContent = t("noPlan");
 }
 
@@ -435,43 +468,17 @@ function askClarifyingQuestion(field, draft) {
   }[field];
 
   const message = addMessage("agent", config.text);
-  const form = document.createElement("form");
-  form.className = "clarifier";
+  
+  activeClarification = {
+    type: "local",
+    field,
+    question: config.text,
+    inputType: config.input,
+    options: config.options || null,
+    draft
+  };
 
-  let control;
-  if (config.input === "select") {
-    control = document.createElement("select");
-    config.options.forEach((option) => {
-      const item = document.createElement("option");
-      item.value = option;
-      item.textContent = t("transport")[option] || option;
-      control.appendChild(item);
-    });
-  } else {
-    control = document.createElement("input");
-    control.type = config.input;
-    control.placeholder = config.placeholder || "";
-    if (config.input === "number") control.min = "1";
-  }
-  control.required = true;
-  control.setAttribute("aria-label", config.text);
-
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "primary-button";
-  submit.textContent = t("answerPrompt");
-  form.append(control, submit);
-  message.querySelector(".message-body").appendChild(form);
-  control.focus();
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    pendingAnswers[field] = control.value.trim();
-    addMessage("user", control.value.trim());
-    cancelAutoVoiceStart();
-    handleClarifiedRequest();
-  });
-
+  updateComposerUI();
   speakQuestionAndListen(config.text);
 }
 
@@ -542,42 +549,17 @@ async function requestAIPlan() {
 
 function askAIClarifyingQuestion(clarification) {
   const message = addMessage("agent", clarification.question);
-  const form = document.createElement("form");
-  form.className = "clarifier";
 
-  let control;
-  if (clarification.inputType === "select") {
-    control = document.createElement("select");
-    clarification.options.forEach((option) => {
-      const item = document.createElement("option");
-      item.value = option;
-      item.textContent = option;
-      control.appendChild(item);
-    });
-  } else {
-    control = document.createElement("input");
-    control.type = clarification.inputType;
-  }
-  control.required = true;
-  control.setAttribute("aria-label", clarification.question);
+  activeClarification = {
+    type: "ai",
+    field: clarification.field,
+    question: clarification.question,
+    inputType: clarification.inputType,
+    options: clarification.options || null,
+    draft: null
+  };
 
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "primary-button";
-  submit.textContent = t("answerPrompt");
-  form.append(control, submit);
-  message.querySelector(".message-body").appendChild(form);
-  control.focus();
-
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    pendingAnswers[clarification.field] = control.value.trim();
-    addMessage("user", control.value.trim());
-    cancelAutoVoiceStart();
-    const draft = parseRequest(pendingRequest, pendingAnswers);
-    await finishPlanWithAI(draft, state.language === "ko" ? "답변을 반영해 AI 타임라인을 완성했습니다." : "Thanks. I used that answer to finish the AI timeline.");
-  });
-
+  updateComposerUI();
   speakQuestionAndListen(clarification.question);
 }
 
@@ -848,7 +830,7 @@ function startVoiceInput() {
 
   recognition = new SpeechRecognition();
   recognition.lang = state.language === "ko" ? "ko-KR" : "en-US";
-  recognition.interimResults = false;
+  recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
   try {
@@ -861,10 +843,29 @@ function startVoiceInput() {
   }
 
   recognition.onresult = (event) => {
-    setVoiceStatus("processing");
-    const transcript = event.results[0][0].transcript;
-    els.requestInput.value = transcript;
-    handlePlanningRequest(transcript);
+    let interimTranscript = "";
+    let finalTranscript = "";
+
+    for (let i = event.resultIndex; i < event.results.length; ++i) {
+      const transcript = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalTranscript = transcript;
+      } else {
+        interimTranscript += transcript;
+      }
+    }
+
+    if (finalTranscript) {
+      els.requestInput.value = finalTranscript;
+      setVoiceStatus("processing");
+      recognition.onresult = null; // Prevent duplicate submissions
+      setTimeout(() => {
+        submitComposerForm();
+      }, 550);
+    } else if (interimTranscript) {
+      els.requestInput.value = interimTranscript;
+      setVoiceStatus("listening");
+    }
   };
 
   recognition.onerror = (event) => {
@@ -1052,4 +1053,67 @@ function loadState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function updateComposerUI() {
+  const banner = document.getElementById("clarificationBanner");
+  const qText = document.getElementById("clarificationQuestionText");
+  const helper = document.getElementById("clarificationHelperContainer");
+  const buildBtn = els.buildPlanButton;
+  const sampleBtn = els.sampleButton;
+
+  if (activeClarification) {
+    banner.style.display = "flex";
+    qText.textContent = activeClarification.question;
+    sampleBtn.style.display = "none";
+    buildBtn.textContent = state.language === "ko" ? "답변하기" : "Answer";
+    els.requestInput.placeholder = activeClarification.question;
+    els.requestInput.rows = 2;
+    els.requestInput.style.minHeight = "64px";
+    els.requestInput.value = "";
+
+    helper.innerHTML = "";
+    if (activeClarification.options && activeClarification.options.length) {
+      helper.style.display = "flex";
+      activeClarification.options.forEach((opt) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "clarification-chip";
+        const displayText = activeClarification.field === "travelMode"
+          ? (t("transport")[opt] || opt)
+          : opt;
+        chip.textContent = displayText;
+        chip.addEventListener("click", () => {
+          els.requestInput.value = opt;
+          submitComposerForm();
+        });
+        helper.appendChild(chip);
+      });
+    } else if (activeClarification.inputType === "time") {
+      helper.style.display = "flex";
+      const timeInput = document.createElement("input");
+      timeInput.type = "time";
+      timeInput.className = "clarification-time-picker";
+      timeInput.addEventListener("change", () => {
+        els.requestInput.value = timeInput.value;
+      });
+      helper.appendChild(timeInput);
+    } else {
+      helper.style.display = "none";
+    }
+    els.requestInput.focus();
+  } else {
+    banner.style.display = "none";
+    helper.style.display = "none";
+    sampleBtn.style.display = "inline-block";
+    buildBtn.textContent = t("buildPlan");
+    els.requestInput.placeholder = t("placeholder");
+    els.requestInput.rows = 4;
+    els.requestInput.style.minHeight = "116px";
+    els.requestInput.value = "";
+  }
+}
+
+function submitComposerForm() {
+  els.form.dispatchEvent(new Event("submit"));
 }
