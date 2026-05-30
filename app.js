@@ -913,7 +913,13 @@ function autoStartVoiceInput() {
 
 function speak(text) {
   if (!("speechSynthesis" in window)) return;
-  const cleanedText = text.replace(/\*/g, "");
+  const cleanedText = text
+    .replace(/\*/g, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/\[.*?\]/g, "")
+    .replace(/\{.*?\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const utterance = new SpeechSynthesisUtterance(cleanedText);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
@@ -927,7 +933,13 @@ function speakQuestionAndListen(text) {
     return;
   }
 
-  const cleanedText = text.replace(/\*/g, "");
+  const cleanedText = text
+    .replace(/\*/g, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/\[.*?\]/g, "")
+    .replace(/\{.*?\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const utterance = new SpeechSynthesisUtterance(cleanedText);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
