@@ -814,7 +814,11 @@ function addMessage(role, text) {
   const message = template.content.firstElementChild.cloneNode(true);
   message.classList.add(role);
   message.querySelector(".message-role").textContent = role === "user" ? "You" : "PlenerAI";
-  message.querySelector(".message-body").textContent = text;
+  
+  // Strip asterisks (*) for clean output and text displays
+  const cleanedText = text.replace(/\*/g, "");
+  message.querySelector(".message-body").textContent = cleanedText;
+  
   els.log.appendChild(message);
   els.log.scrollTop = els.log.scrollHeight;
   return message;
@@ -909,7 +913,8 @@ function autoStartVoiceInput() {
 
 function speak(text) {
   if (!("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(text);
+  const cleanedText = text.replace(/\*/g, "");
+  const utterance = new SpeechSynthesisUtterance(cleanedText);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
   window.speechSynthesis.cancel();
@@ -922,7 +927,8 @@ function speakQuestionAndListen(text) {
     return;
   }
 
-  const utterance = new SpeechSynthesisUtterance(text);
+  const cleanedText = text.replace(/\*/g, "");
+  const utterance = new SpeechSynthesisUtterance(cleanedText);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
   utterance.onend = () => autoStartVoiceInput();
