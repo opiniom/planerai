@@ -847,7 +847,6 @@ function startVoiceInput() {
   }
 
   recognition = new SpeechRecognition();
-  recognition.lang = "en-US";
   recognition.lang = state.language === "ko" ? "ko-KR" : "en-US";
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
@@ -913,6 +912,7 @@ function speakQuestionAndListen(text) {
     autoStartVoiceInput();
     return;
   }
+
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
