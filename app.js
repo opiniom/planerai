@@ -170,6 +170,7 @@ let pendingAnswers = {};
 let currentMonth = new Date();
 let selectedDate = toISODate(new Date());
 let recognition = null;
+let autoVoiceTimer = null;
 
 const els = {
   tabs: document.querySelectorAll(".tab-button"),
@@ -467,10 +468,11 @@ function askClarifyingQuestion(field, draft) {
     event.preventDefault();
     pendingAnswers[field] = control.value.trim();
     addMessage("user", control.value.trim());
+    cancelAutoVoiceStart();
     handleClarifiedRequest();
   });
 
-  speak(config.text);
+  speakQuestionAndListen(config.text);
 }
 
 async function handleClarifiedRequest() {
@@ -571,11 +573,12 @@ function askAIClarifyingQuestion(clarification) {
     event.preventDefault();
     pendingAnswers[clarification.field] = control.value.trim();
     addMessage("user", control.value.trim());
+    cancelAutoVoiceStart();
     const draft = parseRequest(pendingRequest, pendingAnswers);
     await finishPlanWithAI(draft, state.language === "ko" ? "답변을 반영해 AI 타임라인을 완성했습니다." : "Thanks. I used that answer to finish the AI timeline.");
   });
 
-  speak(clarification.question);
+  speakQuestionAndListen(clarification.question);
 }
 
 function buildPlan(draft) {
@@ -828,6 +831,7 @@ function addMessage(role, text) {
 }
 
 function startVoiceInput() {
+  cancelAutoVoiceStart();
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
     setVoiceStatus("unavailable");
@@ -880,11 +884,39 @@ function startVoiceInput() {
   };
 }
 
+function cancelAutoVoiceStart() {
+  if (autoVoiceTimer) {
+    clearTimeout(autoVoiceTimer);
+    autoVoiceTimer = null;
+  }
+}
+
+function autoStartVoiceInput() {
+  cancelAutoVoiceStart();
+  autoVoiceTimer = window.setTimeout(() => {
+    autoVoiceTimer = null;
+    if (!recognition) startVoiceInput();
+  }, 350);
+}
+
 function speak(text) {
   if (!("speechSynthesis" in window)) return;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
   utterance.rate = 1;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+}
+
+function speakQuestionAndListen(text) {
+  if (!("speechSynthesis" in window)) {
+    autoStartVoiceInput();
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
+  utterance.rate = 1;
+  utterance.onend = () => autoStartVoiceInput();
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utterance);
 }
