@@ -127,7 +127,13 @@ async function handlePlan(req, res) {
   }
 
   const body = await readBody(req);
-  const input = JSON.parse(body || "{}");
+  let input;
+  try {
+    input = JSON.parse(body || "{}");
+  } catch (parseError) {
+    sendJSON(res, 400, { error: "Invalid JSON in request body." });
+    return;
+  }
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -185,7 +191,13 @@ async function handlePlan(req, res) {
     })
   });
 
-  const json = await response.json();
+  let json;
+  try {
+    json = await response.json();
+  } catch (parseError) {
+    sendJSON(res, 502, { error: "OpenAI returned an unparseable response." });
+    return;
+  }
   if (!response.ok) {
     sendJSON(res, response.status, { error: json.error?.message || "OpenAI request failed." });
     return;
@@ -197,7 +209,14 @@ async function handlePlan(req, res) {
     return;
   }
 
-  sendJSON(res, 200, JSON.parse(outputText));
+  let parsed;
+  try {
+    parsed = JSON.parse(outputText);
+  } catch (parseError) {
+    sendJSON(res, 502, { error: "OpenAI returned malformed structured output." });
+    return;
+  }
+  sendJSON(res, 200, parsed);
 }
 
 function readApiKey() {
@@ -209,7 +228,13 @@ function readApiKey() {
   ];
   for (const file of fallbackFiles) {
     if (!fs.existsSync(file)) continue;
-    const text = fs.readFileSync(file, "utf8");
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (readError) {
+      console.error(`Failed to read ${file}:`, readError.message);
+      continue;
+    }
     const fromEnv = text.match(/OPENAI_API_KEY\s*=\s*(sk-[A-Za-z0-9_-]+)/)?.[1];
     const fromText = text.match(/sk-[A-Za-z0-9_-]+/)?.[0];
     if (fromEnv || fromText) return fromEnv || fromText;
@@ -220,7 +245,13 @@ function readApiKey() {
 function loadLocalEnv() {
   const envPath = path.resolve(ROOT, ".env");
   if (!fs.existsSync(envPath)) return;
-  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  let lines;
+  try {
+    lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  } catch (readError) {
+    console.error(`Failed to read .env file:`, readError.message);
+    return;
+  }
   for (const line of lines) {
     const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/);
     if (!match || process.env[match[1]]) continue;
