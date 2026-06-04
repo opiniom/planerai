@@ -1,0 +1,13 @@
+{
+  "name": "planerai",
+  "version": "1.0.0",
+  "description": "PlenerAI is a local planning assistant prototype.",
+  "main": "app.js",
+  "scripts": {
+    "test": "node --test 'test/**/*.test.js'",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
