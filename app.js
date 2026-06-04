@@ -210,6 +210,53 @@ function t(key) {
   return i18n[state.language]?.[key] ?? i18n.en[key] ?? key;
 }
 
+function biText(ko, en) {
+  return state.language === "ko" ? ko : en;
+}
+
+function formatHHMM(hour, minute) {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function normalizeHour(hour, meridiem) {
+  if (meridiem === "pm" || meridiem === "오후") {
+    if (hour < 12) hour += 12;
+  } else if (meridiem === "am" || meridiem === "오전") {
+    if (hour === 12) hour = 0;
+  }
+  return hour;
+}
+
+function cleanSpeechText(text) {
+  return text
+    .replace(/\*/g, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/\[.*?\]/g, "")
+    .replace(/\{.*?\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function createUtterance(text) {
+  const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
+  utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
+  utterance.rate = 1;
+  return utterance;
+}
+
+function playUtterance(utterance) {
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+}
+
+function travelDetailText(mode, minutes, buffer) {
+  const modeLabel = t("transport")[mode] || mode;
+  return biText(
+    `${modeLabel} 기준 ${minutes}분 이동, 여유 ${buffer}분 포함.`,
+    `${minutes} minutes by ${mode}, with ${buffer} minutes of buffer.`
+  );
+}
+
 init();
 
 function init() {
@@ -259,7 +306,7 @@ function bindEvents() {
         handleClarifiedRequest();
       } else {
         finishPlanWithAI(draft || parseRequest(pendingRequest, pendingAnswers), 
-          state.language === "ko" ? "답변을 반영해 AI 타임라인을 완성했습니다." : "Thanks. I used that answer to finish the AI timeline.");
+          biText("답변을 반영해 AI 타임라인을 완성했습니다.", "Thanks. I used that answer to finish the AI timeline."));
       }
     } else {
       pendingAnswers = {};
@@ -274,7 +321,7 @@ function bindEvents() {
       pendingAnswers = {};
       pendingRequest = null;
       updateComposerUI();
-      addMessage("agent", state.language === "ko" ? "계획 수립이 취소되었습니다. 다시 처음부터 작성해 주세요." : "Planning cancelled. Please start over.");
+      addMessage("agent", biText("계획 수립이 취소되었습니다. 다시 처음부터 작성해 주세요.", "Planning cancelled. Please start over."));
     });
   }
 
@@ -443,33 +490,34 @@ function getMissingDetails(draft) {
 function askClarifyingQuestion(field, draft) {
   const config = {
     destination: {
-      text: state.language === "ko" ? "최종 목적지는 어디인가요?" : "What is the final destination?",
+      text: biText("최종 목적지는 어디인가요?", "What is the final destination?"),
       input: "text",
-      placeholder: state.language === "ko" ? "남포역" : "Nampo Station"
+      placeholder: biText("남포역", "Nampo Station")
     },
     arrivalTime: {
-      text: state.language === "ko" ? "몇 시까지 도착해야 하나요?" : "What time do you need to arrive?",
+      text: biText("몇 시까지 도착해야 하나요?", "What time do you need to arrive?"),
       input: "time"
     },
     currentLocation: {
-      text: state.language === "ko" ? "어디에서 출발하나요?" : "Where will you start from?",
+      text: biText("어디에서 출발하나요?", "Where will you start from?"),
       input: "text",
-      placeholder: state.language === "ko" ? "집, 부산대, 또는 다른 장소" : "Home, Busan National University, or another place"
+      placeholder: biText("집, 부산대, 또는 다른 장소", "Home, Busan National University, or another place")
     },
     travelMode: {
-      text: state.language === "ko" ? "어떤 이동 수단을 선호하나요?" : "How do you prefer to travel?",
+      text: biText("어떤 이동 수단을 선호하나요?", "How do you prefer to travel?"),
       input: "select",
       options: ["transit", "walk", "car"]
     },
     showerDuration: {
-      text: state.language === "ko" ? "샤워와 준비에 몇 분을 잡을까요?" : "How many minutes should I reserve for showering and getting ready?",
+      text: biText("샤워와 준비에 몇 분을 잡을까요?", "How many minutes should I reserve for showering and getting ready?"),
       input: "number",
       placeholder: "30"
     },
     customTravelMinutes: {
-      text: state.language === "ko"
-        ? `${draft.currentLocation}에서 ${draft.mealArea || draft.mealPlace || draft.destination}까지의 이동 시간을 확실히 알 수 없습니다. 몇 분으로 계산할까요?`
-        : `I do not have a reliable estimate from ${draft.currentLocation} to ${draft.mealArea || draft.mealPlace || draft.destination}. How many travel minutes should I use?`,
+      text: biText(
+        `${draft.currentLocation}에서 ${draft.mealArea || draft.mealPlace || draft.destination}까지의 이동 시간을 확실히 알 수 없습니다. 몇 분으로 계산할까요?`,
+        `I do not have a reliable estimate from ${draft.currentLocation} to ${draft.mealArea || draft.mealPlace || draft.destination}. How many travel minutes should I use?`
+      ),
       input: "number",
       placeholder: "30"
     }
@@ -497,7 +545,7 @@ async function handleClarifiedRequest() {
     askClarifyingQuestion(missing[0], draft);
     return;
   }
-  await finishPlanWithAI(draft, state.language === "ko" ? "답변을 반영해 고정 시간을 기준으로 타임라인을 완성했습니다." : "Thanks. I used those details to finish the timeline and kept fixed-time events as anchors.");
+  await finishPlanWithAI(draft, biText("답변을 반영해 고정 시간을 기준으로 타임라인을 완성했습니다.", "Thanks. I used those details to finish the timeline and kept fixed-time events as anchors."));
 }
 
 async function finishPlanWithAI(draft, fallbackReply = t("donePlan")) {
@@ -591,29 +639,39 @@ function buildPlan(draft) {
       events.push({
         start: prepStart,
         end: leaveForMeal,
-        title: state.language === "ko" ? "샤워 및 출발 준비" : "Shower and get ready",
-        detail: state.language === "ko" ? `${draft.currentLocation}에서 출발하기 전 ${prepDuration}분 준비합니다.` : `${prepDuration} minutes before leaving from ${draft.currentLocation}.`
+        title: biText("샤워 및 출발 준비", "Shower and get ready"),
+        detail: biText(
+          `${draft.currentLocation}에서 출발하기 전 ${prepDuration}분 준비합니다.`,
+          `${prepDuration} minutes before leaving from ${draft.currentLocation}.`
+        )
       });
     }
     events.push({
       start: leaveForMeal,
       end: mealAnchor,
-      title: state.language === "ko" ? `${draft.mealPlace}로 이동` : `Travel to ${draft.mealPlace}`,
-      detail: state.language === "ko" ? `${t("transport")[draft.travelMode] || draft.travelMode} 기준 ${firstLeg}분 이동, 여유 ${buffer}분 포함.` : `${firstLeg} minutes by ${draft.travelMode}, with ${buffer} minutes of buffer.`
+      title: biText(`${draft.mealPlace}로 이동`, `Travel to ${draft.mealPlace}`),
+      detail: travelDetailText(draft.travelMode, firstLeg, buffer)
     });
     events.push({
       start: mealAnchor,
       end: mealAnchor + lunchDuration,
-      title: state.language === "ko" ? `${draft.mealPlace}에서 점심` : `Lunch at ${draft.mealPlace}`,
-      detail: state.language === "ko" ? `${draft.mealArea || "요청한 지역"} 근처의 고정 식사 시간입니다.` : `Fixed meal time near ${draft.mealArea || "the requested area"}.`
+      title: biText(`${draft.mealPlace}에서 점심`, `Lunch at ${draft.mealPlace}`),
+      detail: biText(
+        `${draft.mealArea || "요청한 지역"} 근처의 고정 식사 시간입니다.`,
+        `Fixed meal time near ${draft.mealArea || "the requested area"}.`
+      )
     });
     const latestLeave = arrivalAnchor - secondLeg - buffer;
     const mealEnd = mealAnchor + lunchDuration;
+    const modeLabel = t("transport")[draft.travelMode] || draft.travelMode;
     events.push({
       start: Math.max(mealEnd, latestLeave),
       end: arrivalAnchor,
-      title: state.language === "ko" ? `${draft.destination}로 이동` : `Travel to ${draft.destination}`,
-      detail: state.language === "ko" ? `${t("transport")[draft.travelMode] || draft.travelMode} 기준 ${secondLeg}분 이동. 늦어도 ${formatTime(latestLeave)}에는 출발하세요.` : `${secondLeg} minutes by ${draft.travelMode}. Leave no later than ${formatTime(latestLeave)}.`
+      title: biText(`${draft.destination}로 이동`, `Travel to ${draft.destination}`),
+      detail: biText(
+        `${modeLabel} 기준 ${secondLeg}분 이동. 늦어도 ${formatTime(latestLeave)}에는 출발하세요.`,
+        `${secondLeg} minutes by ${draft.travelMode}. Leave no later than ${formatTime(latestLeave)}.`
+      )
     });
   } else {
     const leave = arrivalAnchor - firstLeg - buffer;
@@ -622,41 +680,45 @@ function buildPlan(draft) {
       events.push({
         start: prepStart,
         end: leave,
-        title: state.language === "ko" ? "출발 전 준비" : "Prepare before departure",
-        detail: state.language === "ko" ? `준비 시간 ${prepDuration}분을 확보했습니다.` : `${prepDuration} minutes reserved for getting ready.`
+        title: biText("출발 전 준비", "Prepare before departure"),
+        detail: biText(
+          `준비 시간 ${prepDuration}분을 확보했습니다.`,
+          `${prepDuration} minutes reserved for getting ready.`
+        )
       });
     }
     events.push({
       start: leave,
       end: arrivalAnchor,
-      title: state.language === "ko" ? `${draft.destination}로 이동` : `Travel to ${draft.destination}`,
-      detail: state.language === "ko" ? `${t("transport")[draft.travelMode] || draft.travelMode} 기준 ${firstLeg}분 이동, 여유 ${buffer}분 포함.` : `${firstLeg} minutes by ${draft.travelMode}, with ${buffer} minutes of buffer.`
+      title: biText(`${draft.destination}로 이동`, `Travel to ${draft.destination}`),
+      detail: travelDetailText(draft.travelMode, firstLeg, buffer)
     });
   }
 
   events.push({
     start: arrivalAnchor,
     end: arrivalAnchor,
-    title: state.language === "ko" ? `${draft.destination} 도착` : `Arrive at ${draft.destination}`,
-    detail: state.language === "ko" ? "고정 마감 시간입니다." : "Fixed deadline anchor."
+    title: biText(`${draft.destination} 도착`, `Arrive at ${draft.destination}`),
+    detail: biText("고정 마감 시간입니다.", "Fixed deadline anchor.")
   });
 
   events.sort((a, b) => a.start - b.start);
 
   const warning = events.some((event) => event.start < 0)
-    ? state.language === "ko" ? "일부 일정이 자정 전부터 시작됩니다. 날짜를 조정하거나 일정을 줄이세요." : "Some steps begin before midnight. Adjust the date or reduce commitments."
+    ? biText("일부 일정이 자정 전부터 시작됩니다. 날짜를 조정하거나 일정을 줄이세요.", "Some steps begin before midnight. Adjust the date or reduce commitments.")
     : "";
 
+  const modeLabel = t("transport")[draft.travelMode] || draft.travelMode;
   return {
     id: crypto.randomUUID(),
-    title: draft.destination ? state.language === "ko" ? `${draft.destination} 계획` : `Plan for ${draft.destination}` : state.language === "ko" ? "제목 없는 계획" : "Untitled plan",
+    title: draft.destination ? biText(`${draft.destination} 계획`, `Plan for ${draft.destination}`) : biText("제목 없는 계획", "Untitled plan"),
     date: draft.date,
     createdAt: new Date().toISOString(),
     request: draft.originalRequest,
     assumptions: [
-      state.language === "ko" ? `이동 수단: ${t("transport")[draft.travelMode] || draft.travelMode}` : `${draft.travelMode} travel mode`,
-      state.language === "ko" ? `여유 시간 ${buffer}분` : `${buffer} minute buffer`,
-      draft.needsShower ? state.language === "ko" ? `준비 시간 ${prepDuration}분` : `${prepDuration} minute preparation block` : state.language === "ko" ? "요청된 준비 시간 없음" : "No preparation block requested"
+      biText(`이동 수단: ${modeLabel}`, `${draft.travelMode} travel mode`),
+      biText(`여유 시간 ${buffer}분`, `${buffer} minute buffer`),
+      draft.needsShower ? biText(`준비 시간 ${prepDuration}분`, `${prepDuration} minute preparation block`) : biText("요청된 준비 시간 없음", "No preparation block requested")
     ],
     warning,
     events
@@ -684,7 +746,7 @@ function renderTimeline(plan) {
   els.savePlanButton.disabled = !plan;
 
   if (!plan) {
-    els.timelineMeta.textContent = state.language === "ko" ? "신뢰할 수 있는 타임라인을 만들기 위해 질문에 답해 주세요." : "Answer the agent's questions to generate a reliable timeline.";
+    els.timelineMeta.textContent = biText("신뢰할 수 있는 타임라인을 만들기 위해 질문에 답해 주세요.", "Answer the agent's questions to generate a reliable timeline.");
     return;
   }
 
@@ -774,7 +836,7 @@ function renderDayPlans() {
     article.className = "saved-plan";
     article.innerHTML = `
       <h3>${escapeHTML(plan.title)}</h3>
-      <p>${state.language === "ko" ? `타임라인 ${plan.events.length}개. 첫 일정: ${formatTime(plan.events[0].start)}.` : `${plan.events.length} timeline items. First step: ${formatTime(plan.events[0].start)}.`}</p>
+      <p>${biText(`타임라인 ${plan.events.length}개. 첫 일정: ${formatTime(plan.events[0].start)}.`, `${plan.events.length} timeline items. First step: ${formatTime(plan.events[0].start)}.`)}</p>
     `;
     els.dayPlans.appendChild(article);
   });
@@ -787,7 +849,7 @@ function renderMemory() {
     <div><dt>${t("start")}</dt><dd>${escapeHTML(memory.homeLocation || t("askEachTime"))}</dd></div>
     <div><dt>${t("prep")}</dt><dd>${memory.showerDuration || t("ask")} min</dd></div>
     <div><dt>${t("travel")}</dt><dd>${escapeHTML(t("transport")[memory.travelMode] || memory.travelMode || t("ask"))}</dd></div>
-    <div><dt>${t("calendarMemory")}</dt><dd>${savedCount}${state.language === "ko" ? t("savedPlanUnit") : ` saved plan${savedCount === 1 ? "" : "s"}`}</dd></div>
+    <div><dt>${t("calendarMemory")}</dt><dd>${savedCount}${biText(t("savedPlanUnit"), ` saved plan${savedCount === 1 ? "" : "s"}`)}</dd></div>
   `;
 }
 
@@ -913,18 +975,7 @@ function autoStartVoiceInput() {
 
 function speak(text) {
   if (!("speechSynthesis" in window)) return;
-  const cleanedText = text
-    .replace(/\*/g, "")
-    .replace(/\(.*?\)/g, "")
-    .replace(/\[.*?\]/g, "")
-    .replace(/\{.*?\}/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const utterance = new SpeechSynthesisUtterance(cleanedText);
-  utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
-  utterance.rate = 1;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  playUtterance(createUtterance(text));
 }
 
 function speakQuestionAndListen(text) {
@@ -932,20 +983,9 @@ function speakQuestionAndListen(text) {
     autoStartVoiceInput();
     return;
   }
-
-  const cleanedText = text
-    .replace(/\*/g, "")
-    .replace(/\(.*?\)/g, "")
-    .replace(/\[.*?\]/g, "")
-    .replace(/\{.*?\}/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const utterance = new SpeechSynthesisUtterance(cleanedText);
-  utterance.lang = state.language === "ko" ? "ko-KR" : "en-US";
-  utterance.rate = 1;
+  const utterance = createUtterance(text);
   utterance.onend = () => autoStartVoiceInput();
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  playUtterance(utterance);
 }
 
 function extractDestination(request) {
@@ -964,12 +1004,9 @@ function extractTimeAfter(lower, cue) {
   const regex = new RegExp(`${cue}\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?`, "i");
   const match = lower.match(regex);
   if (!match) return "";
-  let hour = Number(match[1]);
+  const hour = normalizeHour(Number(match[1]), match[3]);
   const minute = Number(match[2] || 0);
-  const meridiem = match[3];
-  if (meridiem === "pm" && hour < 12) hour += 12;
-  if (meridiem === "am" && hour === 12) hour = 0;
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return formatHHMM(hour, minute);
 }
 
 function extractKoreanArrivalTime(request) {
@@ -990,11 +1027,9 @@ function extractKoreanMealTime(request) {
 function parseKoreanTime(text) {
   const match = text.match(/(오전|오후)?\s*(\d{1,2})(?::(\d{2}))?\s*시/);
   if (!match) return "";
-  let hour = Number(match[2]);
+  const hour = normalizeHour(Number(match[2]), match[1]);
   const minute = Number(match[3] || 0);
-  if (match[1] === "오후" && hour < 12) hour += 12;
-  if (match[1] === "오전" && hour === 12) hour = 0;
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return formatHHMM(hour, minute);
 }
 
 function tidyPlace(value) {
@@ -1092,7 +1127,7 @@ function updateComposerUI() {
     banner.style.display = "flex";
     qText.textContent = activeClarification.question;
     sampleBtn.style.display = "none";
-    buildBtn.textContent = state.language === "ko" ? "답변하기" : "Answer";
+    buildBtn.textContent = biText("답변하기", "Answer");
     els.requestInput.placeholder = activeClarification.question;
     els.requestInput.rows = 2;
     els.requestInput.style.minHeight = "64px";
