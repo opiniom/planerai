@@ -1,10 +1,11 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const { normalizeRequestPath, extractOutputText, loadLocalEnv, readApiKey } = require("./lib/server-utils");
 
 const PORT = Number(process.env.PORT || 4173);
 const ROOT = __dirname;
-loadLocalEnv();
+loadLocalEnv(ROOT);
 const MODEL = process.env.OPENAI_MODEL || "gpt-5.2";
 
 const mimeTypes = {
@@ -120,7 +121,7 @@ server.listen(PORT, () => {
 });
 
 async function handlePlan(req, res) {
-  const apiKey = readApiKey();
+  const apiKey = readApiKey(ROOT);
   if (!apiKey) {
     sendJSON(res, 500, { error: "No OpenAI API key found in goal.md." });
     return;
@@ -198,48 +199,6 @@ async function handlePlan(req, res) {
   }
 
   sendJSON(res, 200, JSON.parse(outputText));
-}
-
-function readApiKey() {
-  if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY;
-  const fallbackFiles = [
-    path.resolve(ROOT, ".env"),
-    path.resolve(ROOT, "..", "goal.md"),
-    path.resolve(ROOT, "..", "..", "바탕 화면", "goal.md")
-  ];
-  for (const file of fallbackFiles) {
-    if (!fs.existsSync(file)) continue;
-    const text = fs.readFileSync(file, "utf8");
-    const fromEnv = text.match(/OPENAI_API_KEY\s*=\s*(sk-[A-Za-z0-9_-]+)/)?.[1];
-    const fromText = text.match(/sk-[A-Za-z0-9_-]+/)?.[0];
-    if (fromEnv || fromText) return fromEnv || fromText;
-  }
-  return "";
-}
-
-function loadLocalEnv() {
-  const envPath = path.resolve(ROOT, ".env");
-  if (!fs.existsSync(envPath)) return;
-  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
-    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/);
-    if (!match || process.env[match[1]]) continue;
-    process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
-  }
-}
-
-function extractOutputText(response) {
-  return response.output
-    ?.flatMap((item) => item.content || [])
-    ?.find((content) => content.type === "output_text")
-    ?.text || "";
-}
-
-function normalizeRequestPath(pathname) {
-  const decoded = decodeURIComponent(pathname);
-  const clean = decoded === "/" ? "/index.html" : decoded;
-  if (clean.includes("..")) return "";
-  return clean.replace(/^\/+/, "");
 }
 
 function readBody(req) {
