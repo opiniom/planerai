@@ -785,7 +785,7 @@ function renderMemory() {
   const savedCount = state.savedPlans.length;
   els.memorySummary.innerHTML = `
     <div><dt>${t("start")}</dt><dd>${escapeHTML(memory.homeLocation || t("askEachTime"))}</dd></div>
-    <div><dt>${t("prep")}</dt><dd>${memory.showerDuration || t("ask")} min</dd></div>
+    <div><dt>${t("prep")}</dt><dd>${escapeHTML(memory.showerDuration || t("ask"))} min</dd></div>
     <div><dt>${t("travel")}</dt><dd>${escapeHTML(t("transport")[memory.travelMode] || memory.travelMode || t("ask"))}</dd></div>
     <div><dt>${t("calendarMemory")}</dt><dd>${savedCount}${state.language === "ko" ? t("savedPlanUnit") : ` saved plan${savedCount === 1 ? "" : "s"}`}</dd></div>
   `;

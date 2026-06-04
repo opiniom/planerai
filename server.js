@@ -7,6 +7,24 @@ const ROOT = __dirname;
 loadLocalEnv();
 const MODEL = process.env.OPENAI_MODEL || "gpt-5.2";
 
+const ALLOWED_EXTENSIONS = new Set([".html", ".css", ".js"]);
+const BLOCKED_FILES = new Set(["server.js", "run.bat"]);
+
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQUESTS = 20;
+const rateBuckets = new Map();
+
+function isRateLimited(ip) {
+  const now = Date.now();
+  let bucket = rateBuckets.get(ip);
+  if (!bucket || now - bucket.start > RATE_WINDOW_MS) {
+    bucket = { start: now, count: 0 };
+    rateBuckets.set(ip, bucket);
+  }
+  bucket.count += 1;
+  return bucket.count > RATE_MAX_REQUESTS;
+}
+
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -82,6 +100,11 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
 
     if (req.method === "POST" && url.pathname === "/api/plan") {
+      const clientIp = req.socket.remoteAddress || "unknown";
+      if (isRateLimited(clientIp)) {
+        sendJSON(res, 429, { error: "Too many requests. Please try again later." });
+        return;
+      }
       await handlePlan(req, res);
       return;
     }
@@ -97,8 +120,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const ext = path.extname(safePath);
+    if (!ALLOWED_EXTENSIONS.has(ext) || BLOCKED_FILES.has(safePath)) {
+      send(res, 403, "Forbidden", "text/plain; charset=utf-8");
+      return;
+    }
+
     const filePath = path.join(ROOT, safePath);
-    if (!filePath.startsWith(ROOT)) {
+    if (!filePath.startsWith(ROOT + path.sep) && filePath !== ROOT) {
       send(res, 403, "Forbidden", "text/plain; charset=utf-8");
       return;
     }
@@ -108,10 +137,11 @@ const server = http.createServer(async (req, res) => {
         send(res, 404, "Not found", "text/plain; charset=utf-8");
         return;
       }
-      send(res, 200, data, mimeTypes[path.extname(filePath)] || "application/octet-stream");
+      send(res, 200, data, mimeTypes[ext] || "application/octet-stream");
     });
   } catch (error) {
-    sendJSON(res, 500, { error: error.message || "Server error" });
+    console.error("Unhandled request error:", error);
+    sendJSON(res, 500, { error: "Internal server error" });
   }
 });
 
@@ -127,7 +157,22 @@ async function handlePlan(req, res) {
   }
 
   const body = await readBody(req);
-  const input = JSON.parse(body || "{}");
+  let input;
+  try {
+    input = JSON.parse(body || "{}");
+  } catch {
+    sendJSON(res, 400, { error: "Invalid JSON in request body." });
+    return;
+  }
+
+  if (typeof input.request !== "string" || !input.request.trim()) {
+    sendJSON(res, 400, { error: "A non-empty 'request' string is required." });
+    return;
+  }
+  if (input.language && input.language !== "ko" && input.language !== "en") {
+    sendJSON(res, 400, { error: "Language must be 'ko' or 'en'." });
+    return;
+  }
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -197,7 +242,14 @@ async function handlePlan(req, res) {
     return;
   }
 
-  sendJSON(res, 200, JSON.parse(outputText));
+  let parsed;
+  try {
+    parsed = JSON.parse(outputText);
+  } catch {
+    sendJSON(res, 502, { error: "OpenAI returned malformed JSON." });
+    return;
+  }
+  sendJSON(res, 200, parsed);
 }
 
 function readApiKey() {
@@ -236,9 +288,8 @@ function extractOutputText(response) {
 }
 
 function normalizeRequestPath(pathname) {
-  const decoded = decodeURIComponent(pathname);
-  const clean = decoded === "/" ? "/index.html" : decoded;
-  if (clean.includes("..")) return "";
+  const clean = pathname === "/" ? "/index.html" : pathname;
+  if (clean.includes("..") || clean.includes("%")) return "";
   return clean.replace(/^\/+/, "");
 }
 
