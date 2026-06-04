@@ -504,22 +504,28 @@ async function finishPlanWithAI(draft, fallbackReply = t("donePlan")) {
   addMessage("agent", t("checkingAI"));
   const aiResult = await requestAIPlan();
 
-  if (aiResult?.plan && isValidPlan(aiResult.plan)) {
-    currentPlan = {
-      id: crypto.randomUUID(),
-      request: draft.originalRequest,
-      createdAt: new Date().toISOString(),
-      ...aiResult.plan
-    };
-    renderTimeline(currentPlan);
-    addMessage("agent", aiResult.reply || fallbackReply);
-    speak(aiResult.reply || t("aiReady"));
-    return;
+  if (aiResult && !aiResult._error) {
+    if (aiResult.plan && isValidPlan(aiResult.plan)) {
+      currentPlan = {
+        id: crypto.randomUUID(),
+        request: draft.originalRequest,
+        createdAt: new Date().toISOString(),
+        ...aiResult.plan
+      };
+      renderTimeline(currentPlan);
+      addMessage("agent", aiResult.reply || fallbackReply);
+      speak(aiResult.reply || t("aiReady"));
+      return;
+    }
+
+    if (aiResult.needsClarification && aiResult.clarification) {
+      askAIClarifyingQuestion(aiResult.clarification);
+      return;
+    }
   }
 
-  if (aiResult?.needsClarification && aiResult.clarification) {
-    askAIClarifyingQuestion(aiResult.clarification);
-    return;
+  if (aiResult?._error) {
+    console.warn("Falling back to local planner:", aiResult._error);
   }
 
   currentPlan = buildPlan(draft);
@@ -544,14 +550,15 @@ async function requestAIPlan() {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      console.warn("AI planner unavailable:", error.error || response.statusText);
-      return null;
+      const reason = error.error || response.statusText;
+      console.warn("AI planner unavailable:", reason);
+      return { _error: reason };
     }
 
     return response.json();
   } catch (error) {
-    console.warn("AI planner unavailable:", error);
-    return null;
+    console.warn("AI planner network error:", error.message || error);
+    return { _error: error.message || "Network request failed" };
   }
 }
 
@@ -848,7 +855,8 @@ function startVoiceInput() {
   try {
     setVoiceStatus("listening");
     recognition.start();
-  } catch {
+  } catch (startError) {
+    console.warn("Voice recognition failed to start:", startError.message || startError);
     recognition = null;
     setVoiceStatus("failed");
     addMessage("agent", t("voiceError"));
@@ -1072,13 +1080,18 @@ function loadState() {
       memory: { ...DEFAULT_STATE.memory, ...parsed.memory },
       savedPlans: Array.isArray(parsed.savedPlans) ? parsed.savedPlans : []
     };
-  } catch {
+  } catch (parseError) {
+    console.warn("Failed to load saved state, resetting to defaults:", parseError.message || parseError);
     return structuredClone(DEFAULT_STATE);
   }
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (storageError) {
+    console.warn("Failed to save state to localStorage:", storageError.message || storageError);
+  }
 }
 
 function updateComposerUI() {
